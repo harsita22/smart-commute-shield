@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Smart Commute Shield</title>
+
+    <link rel="stylesheet"
+          href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', sans-serif;
+            background: #0f172a;
+            color: white;
+        }
+
+        header {
+            padding: 20px;
+            text-align: center;
+            background: linear-gradient(90deg,#1e293b,#0f172a);
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        .container {
+            padding: 20px;
+            display: flex;
+            gap: 20px;
+        }
+
+        .panel {
+            background: rgba(255,255,255,0.05);
+            padding: 20px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            width: 350px;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 8px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            border: none;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            border-radius: 10px;
+            border: none;
+            background: #22c55e;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #16a34a;
+        }
+
+        #map {
+            flex: 1;
+            height: 600px;
+            border-radius: 15px;
+        }
+
+        .card {
+            margin-top: 15px;
+            padding: 15px;
+            background: rgba(255,255,255,0.07);
+            border-radius: 12px;
+        }
+
+        .big-number {
+            font-size: 26px;
+            font-weight: bold;
+            color: #22c55e;
+        }
+
+    </style>
+</head>
+<body>
+
+<header>
+    🚀 Smart Commute Shield — Pollution Aware Routing
+</header>
+
+<div class="container">
+
+    <div class="panel">
+
+        <h3>Route Planner</h3>
+
+        <input type="text" id="start_lat" placeholder="Start Latitude">
+        <input type="text" id="start_lon" placeholder="Start Longitude">
+        <input type="text" id="end_lat" placeholder="End Latitude">
+        <input type="text" id="end_lon" placeholder="End Longitude">
+
+        <select id="mode">
+            <option value="walk">Walking</option>
+            <option value="cyclist">Cycling</option>
+            <option value="car">Car</option>
+            <option value="bus">Bus</option>
+        </select>
+
+        <button onclick="calculateRoute()">Calculate Route</button>
+
+        <div class="card">
+            <h4>Fastest Distance</h4>
+            <div class="big-number" id="fastestDist">--</div> km
+        </div>
+
+        <div class="card">
+            <h4>Health Optimized Distance</h4>
+            <div class="big-number" id="healthDist">--</div> km
+        </div>
+
+        <div class="card">
+            <h4>Pollution Reduction</h4>
+            <div class="big-number" id="reduction">--</div> %
+        </div>
+
+        <div class="card">
+            <h4>Route Safety Score</h4>
+            <div class="big-number" id="safetyScore">--</div> / 100
+        </div>
+        <div class="card">
+            <h4>Exposure Comparison</h4>
+            <canvas id="exposureChart"></canvas>
+        </div>
+
+    </div>
+
+    <div id="map"></div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+
+<script>
+
+let map = L.map('map').setView([9.9252, 78.1198], 13);
+let startMarker = null;
+let endMarker = null;
+let clickCount = 0;
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png')
+.addTo(map);
+// ------------------
+// MAP CLICK SELECTION
+// ------------------
+map.on("click", function(e) {
+
+    if (clickCount === 0) {
+        if (startMarker) map.removeLayer(startMarker);
+
+        startMarker = L.marker(e.latlng).addTo(map)
+            .bindPopup("Start Point").openPopup();
+
+        document.getElementById("start_lat").value = e.latlng.lat;
+        document.getElementById("start_lon").value = e.latlng.lng;
+
+        clickCount = 1;
+
+    } else {
+        if (endMarker) map.removeLayer(endMarker);
+
+        endMarker = L.marker(e.latlng).addTo(map)
+            .bindPopup("End Point").openPopup();
+
+        document.getElementById("end_lat").value = e.latlng.lat;
+        document.getElementById("end_lon").value = e.latlng.lng;
+
+        clickCount = 0;
+
+        calculateRoute();
+    }
+});
+
+let fastestLine;
+let healthLine;
+
+// Heatmap
+async function loadHeatmap() {
+    const response = await fetch("/aqi_data");
+    const data = await response.json();
+
+    L.heatLayer(data, {
+        radius: 20,
+        blur: 15,
+        maxZoom: 17
+    }).addTo(map);
+}
+loadHeatmap();
+
+// Route
+async function calculateRoute() {
+
+    const response = await fetch("/route", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+            start_lat: document.getElementById("start_lat").value,
+            start_lon: document.getElementById("start_lon").value,
+            end_lat: document.getElementById("end_lat").value,
+            end_lon: document.getElementById("end_lon").value,
+            mode: document.getElementById("mode").value
+        })
+    });
+
+    const data = await response.json();
+
+    if (data.error) {
+        alert(data.error);
+        return;
+    }
+
+    document.getElementById("fastestDist").innerText = data.fastest_distance;
+    document.getElementById("healthDist").innerText = data.health_distance;
+    document.getElementById("reduction").innerText = data.reduction_percent;
+    document.getElementById("safetyScore").innerText = data.safety_score;
+    // ------------------
+    // EXPOSURE CHART
+    // ------------------
+    const ctx = document.getElementById('exposureChart').getContext('2d');
+
+    // Destroy old chart if exists
+    if (window.exposureChartInstance) {
+    window.exposureChartInstance.destroy();
+    }
+
+    window.exposureChartInstance = new Chart(ctx, {
+         type: 'bar',
+         data: {
+            labels: ['Fastest Route', 'Health Route'],
+             datasets: [{
+                 label: 'Pollution Exposure',
+                 data: [data.fastest_exposure, data.health_exposure],
+                 backgroundColor: ['red', 'lime']
+                 }]
+                },
+        options: {
+             responsive: true,
+             plugins: {
+                 legend: { display: false }
+                 }
+                }
+    });
+
+    if (fastestLine) map.removeLayer(fastestLine);
+    if (healthLine) map.removeLayer(healthLine);
+
+    fastestLine = L.polyline(data.fastest_coords, {color: 'red'}).addTo(map);
+    healthLine = L.polyline(data.health_coords, {color: 'lime'}).addTo(map);
+
+    map.fitBounds(fastestLine.getBounds());
+}
+
+</script>
+
+</body>
+</html>

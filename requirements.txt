@@ -1,0 +1,6 @@
+flask
+osmnx
+networkx
+pandas
+scipy
+gunicorn
